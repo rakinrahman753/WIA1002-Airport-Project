@@ -1,0 +1,7 @@
+Custom heap ordering and arbitrary removals: PASS
+MH100 is now Boarding at A1.
+MH100 has Departed. 2 bag(s) delivered; gate A1 is free.
+MH100 cancelled. Removed 1 passenger(s) and 2 bag(s).
+MH200 cancelled. Removed 1 passenger(s) and 1 bag(s).
+MH200 is now Boarding at A1.
+All 288 checks passed.

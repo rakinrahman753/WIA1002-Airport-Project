@@ -1,0 +1,61 @@
+JASON — ENGLISH PRESENTATION SCRIPT (about 55–70 seconds)
+
+My part is the flight model and flight dispatch system. Each flight stores its
+flight number, destination, scheduled departure time, priority, departure gate,
+and status.
+
+I implemented a binary min-heap instead of using Java's built-in priority
+queue. The urgent flight has a priority value of one, so it comes first.
+If two flights have the same priority, the earlier departure time is selected.
+The root of the heap is always the next flight. Insertion uses sift-up,
+and removal replaces the root with the last element and uses sift-down.
+Both operations take O of log n time, with insertion amortized for array growth.
+
+When we assign a flight, the system changes its status from Waiting to Boarding
+and reserves its gate. When it departs, we clear its loaded baggage and free up
+the gate. If we cancel a flight, we also remove its related passengers and
+baggage, while preserving the other flights' records. Each successful operation
+returns an undo action so it can work with our group's custom undo stack.
+
+DEMO ORDER
+
+1. Preload MH300 (normal, 0800), MH200 (urgent, 1100), MH100 (urgent, 0900).
+2. Assign next flight: MH100 comes first, despite MH300's earlier departure time.
+3. Try to depart a Waiting flight: rejected.
+4. Route/load MH100's baggage using the group's queue and stack.
+5. Depart MH100: loaded baggage removed; A1 becomes free.
+6. Cancel a waiting flight: linked baggage and passenger records removed.
+7. Undo the cancellation: original records and heap order restored.
+
+POSSIBLE QUESTIONS
+
+Q: Why use a heap instead of an ordinary queue?
+A: An ordinary queue is FIFO, whereas urgent flights must leave first. A heap
+   maintains priority without sorting all flights after each insertion.
+
+Q: Why is priority 1 considered higher?
+A: The assignment defines 1 as urgent and 2 as normal. In a min-heap, the
+   smaller numerical priority is selected first.
+
+Q: Why not use Java PriorityQueue?
+A: We need to demonstrate the data structure implementation. The ArrayList
+   stores nodes by index but our own code performs the heap comparisons and
+   sift-up/sift-down operations.
+
+Q: Why is cancelling a waiting flight O(n) for the heap?
+A: We scan the heap array to find the flight number, then repair the heap
+   in O(log n). The O(n) search dominates.
+
+Q: What if a gate is occupied?
+A: We do not change the flight status or remove the highest priority flight.
+   It stays at the root until its gate is free.
+
+Q: What happens after departure?
+A: The flight remains in the flight HashMap with Departed status, but its
+   loaded baggage is marked Delivered and removed from active storage.
+   The gate is available for another flight.
+
+Q: How does Undo restore baggage ordering?
+A: For cancellation we save the original FIFO order and the top-to-bottom
+   order of loaded bags. We enqueue in the original order and push loaded
+   bags in reverse snapshot order so the original stack top is restored.
