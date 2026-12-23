@@ -9,21 +9,8 @@ import java.util.function.Consumer;
 
 // Jason - Sections 4.4, 4.7, 4.8.
 // P and B are Olindo's Passenger and Baggage classes.
-// QueuePort and StackPort adapt Rakin's custom Queue and Stack;
-// they do not implement or replace those data structures.
+// Uses Rakin's custom Queue<E>, Stack<E> and LinkedList<E> directly.
 public class FlightDispatch<P, B> {
-    public interface QueuePort<E> {
-        void enqueue(E item);
-        E dequeue();
-        boolean isEmpty();
-    }
-
-    public interface StackPort<E> {
-        void push(E item);
-        E pop();
-        boolean isEmpty();
-    }
-
     public static class Result {
         private final boolean success;
         private final String message;
@@ -52,8 +39,8 @@ public class FlightDispatch<P, B> {
     // References to the same active collections as check-in and baggage routing.
     private final Map<String, P> passengers;
     private final Map<String, B> baggage;
-    private final QueuePort<B> waitingBags;
-    private final Function<String, StackPort<B>> holdForFlight;
+    private final Queue<B> waitingBags;
+    private final Map<String, Stack<B>> aircraftHolds;
     private final Function<P, String> passengerFlight;
     private final Function<B, String> baggageFlight;
     private final Function<B, String> bagId;
@@ -61,8 +48,8 @@ public class FlightDispatch<P, B> {
     private final Consumer<B> markLoaded;
 
     public FlightDispatch(Map<String, P> passengers, Map<String, B> baggage,
-                          QueuePort<B> waitingBags,
-                          Function<String, StackPort<B>> holdForFlight,
+                          Queue<B> waitingBags,
+                          Map<String, Stack<B>> aircraftHolds,
                           Function<P, String> passengerFlight,
                           Function<B, String> baggageFlight,
                           Function<B, String> bagId,
@@ -70,7 +57,7 @@ public class FlightDispatch<P, B> {
         this.passengers = Objects.requireNonNull(passengers);
         this.baggage = Objects.requireNonNull(baggage);
         this.waitingBags = Objects.requireNonNull(waitingBags);
-        this.holdForFlight = Objects.requireNonNull(holdForFlight);
+        this.aircraftHolds = Objects.requireNonNull(aircraftHolds);
         this.passengerFlight = Objects.requireNonNull(passengerFlight);
         this.baggageFlight = Objects.requireNonNull(baggageFlight);
         this.bagId = Objects.requireNonNull(bagId);
@@ -134,7 +121,7 @@ public class FlightDispatch<P, B> {
         if (flight.getStatus() != Flight.Status.Boarding)
             return failure("Only a Boarding flight can depart.");
 
-        StackPort<B> hold = holdForFlight.apply(flightNumber);
+        Stack<B> hold = aircraftHolds.computeIfAbsent(flightNumber, key -> new Stack<>());
         List<B> loaded = drainHold(hold); // top to bottom
         Map<String, B> delivered = new HashMap<>();
         for (B bag : loaded) {
@@ -196,7 +183,7 @@ public class FlightDispatch<P, B> {
             if (!flightNumber.equals(baggageFlight.apply(bag)))
                 waitingBags.enqueue(bag);
 
-        StackPort<B> hold = holdForFlight.apply(flightNumber);
+        Stack<B> hold = aircraftHolds.computeIfAbsent(flightNumber, key -> new Stack<>());
         List<B> loaded = drainHold(hold);
 
         for (String id : removedPassengers.keySet()) passengers.remove(id);
@@ -230,13 +217,13 @@ public class FlightDispatch<P, B> {
         return items;
     }
 
-    private List<B> drainHold(StackPort<B> hold) {
+    private List<B> drainHold(Stack<B> hold) {
         List<B> items = new ArrayList<>();
         while (!hold.isEmpty()) items.add(hold.pop());
         return items;
     }
 
-    private void restoreHold(StackPort<B> hold, List<B> items) {
+    private void restoreHold(Stack<B> hold, List<B> items) {
         for (int i = items.size() - 1; i >= 0; i--) hold.push(items.get(i));
     }
 

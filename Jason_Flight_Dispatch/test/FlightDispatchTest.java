@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 
-// Standalone test fixtures only: do not copy this file into the group submission.
+// Integration tests: use Rakin's supplied data structures; Passenger/Bag fixtures only.
 public class FlightDispatchTest {
     private static int checks;
 
@@ -16,45 +16,6 @@ public class FlightDispatchTest {
         String id, flight, status = "Waiting";
         Bag(String id, String flight) { this.id = id; this.flight = flight; }
     }
-    // Minimal linked nodes for testing the ports without Rakin's source code.
-    private static class Node<E> {
-        E item;
-        Node<E> next;
-        Node(E item) { this.item = item; }
-    }
-    private static class TestQueue<E> implements FlightDispatch.QueuePort<E> {
-        Node<E> first, last;
-        public void enqueue(E item) {
-            Node<E> node = new Node<>(item);
-            if (last == null) first = node;
-            else last.next = node;
-            last = node;
-        }
-        public E dequeue() {
-            if (first == null) return null;
-            E item = first.item;
-            first = first.next;
-            if (first == null) last = null;
-            return item;
-        }
-        public boolean isEmpty() { return first == null; }
-    }
-    private static class TestStack<E> implements FlightDispatch.StackPort<E> {
-        Node<E> top;
-        public void push(E item) {
-            Node<E> node = new Node<>(item);
-            node.next = top;
-            top = node;
-        }
-        public E pop() {
-            if (top == null) return null;
-            E item = top.item;
-            top = top.next;
-            return item;
-        }
-        public boolean isEmpty() { return top == null; }
-    }
-
     private static void check(boolean condition, String label) {
         checks++;
         if (!condition) throw new AssertionError(label);
@@ -93,10 +54,11 @@ public class FlightDispatchTest {
         testHeap();
         Map<String, Passenger> passengers = new HashMap<>();
         Map<String, Bag> bags = new HashMap<>();
-        TestQueue<Bag> queue = new TestQueue<>();
-        Map<String, TestStack<Bag>> holds = new HashMap<>();
+        Queue<Bag> queue = new Queue<>();
+        Map<String, Stack<Bag>> holds = new HashMap<>();
+        Stack<Runnable> history = new Stack<>();
         FlightDispatch<Passenger, Bag> dispatch = new FlightDispatch<>(
-                passengers, bags, queue, f -> holds.computeIfAbsent(f, k -> new TestStack<>()),
+                passengers, bags, queue, holds,
                 p -> p.flight, b -> b.flight, b -> b.id,
                 b -> b.status = "Delivered", b -> b.status = "Loaded");
 
@@ -137,9 +99,9 @@ public class FlightDispatchTest {
         // Simulate Xu's route/load operation (only MH100).
         check(queue.dequeue() == b1, "FIFO bag 1");
         b1.status = "Loaded";
-        holds.computeIfAbsent("MH100", k -> new TestStack<>()).push(b1);
+        holds.computeIfAbsent("MH100", k -> new Stack<>()).push(b1);
         check(!dispatch.departFlight("MH100").isSuccess(), "Unloaded baggage blocks departure");
-        check(holds.get("MH100").top.item == b1, "Failed departure restores hold");
+        check(holds.get("MH100").peek() == b1, "Failed departure restores hold");
         check(queue.dequeue() == b2, "FIFO bag 2");
         check(queue.dequeue() == b3, "FIFO bag 3");
         check(queue.dequeue() == b4, "FIFO bag 4");
@@ -158,7 +120,8 @@ public class FlightDispatchTest {
         check("Delivered".equals(b1.status) && "Delivered".equals(b3.status), "Delivered status");
         check(!dispatch.cancelFlight("MH100").isSuccess(), "Cannot cancel departed flight");
 
-        departed.getUndo().run();
+        history.push(departed.getUndo());
+        history.pop().run();
         check(urgentEarly.getStatus() == Flight.Status.Boarding && !dispatch.isGateFree("A1"),
                 "Undo departure gate and state");
         check(bags.size() == 4 && "Loaded".equals(b3.status), "Undo departure baggage");
@@ -174,10 +137,11 @@ public class FlightDispatchTest {
         check(!passengers.containsKey("P1") && !bags.containsKey("B1") && !bags.containsKey("B3"),
                 "Cancel linked passenger and bags");
         check(dispatch.isGateFree("A1") && holds.get("MH100").isEmpty(), "Cancel clears gate and hold");
-        boardedCancel.getUndo().run();
+        history.push(boardedCancel.getUndo());
+        history.pop().run();
         check(passengers.containsKey("P1") && bags.size() == 4 && !dispatch.isGateFree("A1"),
                 "Undo Boarding cancellation");
-        check(holds.get("MH100").top.item == b3, "Undo restores hold");
+        check(holds.get("MH100").peek() == b3, "Undo restores hold");
 
         // Cancel a waiting flight while a different flight occupies its gate.
         FlightDispatch.Result cancel = dispatch.cancelFlight("MH200");
@@ -187,8 +151,9 @@ public class FlightDispatchTest {
         check(dispatch.peekNextFlight() == normal && !dispatch.isGateFree("A1"),
                 "Heap removal does not release another flight's gate");
         check(!passengers.containsKey("P3") && !bags.containsKey("B4"), "Remove waiting flight records");
-        check(queue.first.item == b2 && queue.first.next == null, "Keep remaining FIFO");
-        cancel.getUndo().run();
+        check(queue.peek() == b2 && queue.size() == 1, "Keep remaining FIFO");
+        history.push(cancel.getUndo());
+        history.pop().run();
         check(dispatch.peekNextFlight() == urgentLate && passengers.containsKey("P3"),
                 "Undo waiting cancellation restores heap");
         check(queue.dequeue() == b2 && queue.dequeue() == b4 && queue.isEmpty(),
@@ -201,7 +166,8 @@ public class FlightDispatchTest {
         FlightDispatch.Result next = dispatch.assignNextFlight();
         print(next);
         check(next.isSuccess() && next.getFlight() == urgentLate, "Gate reused by next flight");
-        next.getUndo().run();
+        history.push(next.getUndo());
+        history.pop().run();
         check(dispatch.peekNextFlight() == urgentLate && dispatch.isGateFree("A1"), "Undo assign");
         check(!dispatch.cancelFlight("UNKNOWN").isSuccess(), "Unknown flight");
         check(!dispatch.departFlight("UNKNOWN").isSuccess(), "Unknown departure");

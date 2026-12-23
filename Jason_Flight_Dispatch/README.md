@@ -24,9 +24,11 @@ PriorityQueue, LinkedList, ArrayDeque or Stack. Flight lookup and gate occupancy
 No package declaration is included. Put the three files in the same package as
 the group's other source files (or add the group's package declaration to each file).
 
-The actual Passenger/Baggage and custom queue/stack files were not provided,
-so the dispatch module accepts the group's existing objects through small adapters.
-There is no need to duplicate those classes or data collections.
+The module directly uses Rakin's actual Queue<E> and Stack<E> classes, backed by
+his LinkedList<E>. All three were downloaded from the shared group folder and
+compiled with Jason's module. Olindo's Passenger and Baggage source files are
+not uploaded yet, so the module uses generic types and getter/status functions
+to allow integration without redefining those classes.
 
 ### Shared data (agree with Olindo and Xu)
 
@@ -52,7 +54,7 @@ There is no need to duplicate those classes or data collections.
 
 This is an integration example, not a fourth production source file. Adapt getter
 names and status setters to Olindo's actual classes, and use Rakin's actual Queue
-and Stack class names. The queue and per-flight stacks below must be the exact
+and Stack classes. The queue and per-flight stacks below must be the exact
 same instances used by check-in and routing/loading.
 
 ```java
@@ -61,26 +63,11 @@ HashMap<String, Baggage> baggage = new HashMap<>();
 Queue<Baggage> baggageQueue = new Queue<>();  // Rakin's custom Queue
 HashMap<String, Stack<Baggage>> aircraftHolds = new HashMap<>();
 
-FlightDispatch.QueuePort<Baggage> queuePort =
-        new FlightDispatch.QueuePort<Baggage>() {
-    public void enqueue(Baggage b) { baggageQueue.enqueue(b); }
-    public Baggage dequeue() { return baggageQueue.dequeue(); }
-    public boolean isEmpty() { return baggageQueue.isEmpty(); }
-};
-
 FlightDispatch<Passenger, Baggage> dispatch = new FlightDispatch<>(
     passengers,
     baggage,
-    queuePort,
-    number -> {
-        Stack<Baggage> hold = aircraftHolds.computeIfAbsent(
-                number, k -> new Stack<Baggage>());
-        return new FlightDispatch.StackPort<Baggage>() {
-            public void push(Baggage b) { hold.push(b); }
-            public Baggage pop() { return hold.pop(); }
-            public boolean isEmpty() { return hold.isEmpty(); }
-        };
-    },
+    baggageQueue,
+    aircraftHolds,
     Passenger::getFlightNumber,
     Baggage::getFlightNumber,
     Baggage::getBaggageId,
@@ -90,9 +77,9 @@ FlightDispatch<Passenger, Baggage> dispatch = new FlightDispatch<>(
 ```
 
 If Baggage uses an enum, replace the last two lambdas with the corresponding
-enum constants. The adapters assume non-null baggage, no concurrent
-modification, and ordinary non-throwing queue/stack methods and status setters.
-If Rakin's Queue/Stack only expose size(), implement isEmpty() as size() == 0.
+enum constants. The functions assume non-null baggage, no concurrent modification, and ordinary
+non-throwing status setters. Rakin's custom Queue and Stack expose the required
+enqueue/dequeue/push/pop/isEmpty methods and are used directly.
 
 ### Polash: preload sample flights and search
 
@@ -187,11 +174,13 @@ The service returns undo actions but doesn't provide a second history stack.
 
 ## 3. Test instructions
 
-From this folder, with Java 8+ JDK installed:
+Copy Rakin's existing LinkedList.java, Queue.java and Stack.java from the group
+Drive into a local rakin/ folder beside src/ and test/. His files are not
+redistributed in this delivery. From this folder, with Java 8+ JDK installed:
 
 ```sh
 mkdir build
-javac -d build src/*.java test/FlightDispatchTest.java
+javac -d build rakin/*.java src/*.java test/FlightDispatchTest.java
 java -cp build FlightDispatchTest
 ```
 
@@ -199,17 +188,19 @@ From Windows PowerShell, if the wildcard command does not work:
 
 ```powershell
 mkdir build
-javac -d build src/Flight.java src/FlightPriorityQueue.java src/FlightDispatch.java test/FlightDispatchTest.java
+javac -d build rakin/LinkedList.java rakin/Queue.java rakin/Stack.java src/Flight.java src/FlightPriorityQueue.java src/FlightDispatch.java test/FlightDispatchTest.java
 java -cp build FlightDispatchTest
 ```
 
-The test uses minimal local linked-node queue/stack fixtures rather than Rakin's
-unavailable source. It tests 288 conditions, including randomized heap insertions
+The test uses Rakin's real LinkedList, Queue and Stack, including a Stack<Runnable>
+for undo, and minimal Passenger and Bag test fixtures. It tests 288 conditions, including randomized heap insertions
 and removals, priority/time ordering, duplicates, invalid departures, gate
 conflict/reuse, waiting and boarding cancellations, preservation of other
 records and FIFO/LIFO ordering, and undo. Actual execution output is in
 test/Test_Output.txt. Compiled and run on OpenJDK 21 using Java 8 source/target
-syntax settings; the full integrated application has not yet been tested.
+syntax settings; all 288 checks passed with the three group data structures. The
+full application still requires Olindo's actual Passenger, Baggage and Main,
+and Xu's routing/loading code when those are uploaded.
 
 ## 4. Time complexity (presentation)
 
